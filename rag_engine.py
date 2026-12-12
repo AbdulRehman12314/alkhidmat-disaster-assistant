@@ -504,12 +504,43 @@ def rerank(question: str, found: List[Dict[str, Any]], top_n: int = 4) -> List[D
     return [dict(p, score=round(float(s), 2)) for p, s in ranked[:top_n]]
 
 
+_LOCATION_RE = re.compile(
+    r"(?i)\b(where|address|office|offices|centre|centres|center|centers|hub|hubs|"
+    r"located|location|kahan|kaha|pata|branch|branches)\b")
+
+
+def _is_location_question(question: str) -> bool:
+    return bool(_LOCATION_RE.search(question))
+
+
+def _file_search(filename: str, question: str, limit: int = 3) -> List[Dict[str, Any]]:
+    """Rank the chunks of one file only. Used for location questions, where the
+    answer must name the offices and not a map."""
+    try:
+        texts, metadatas, _ = _get_vec_index()
+    except Exception:
+        return []
+    rows = [(t, m) for t, m in zip(texts, metadatas)
+            if (m.get("source_file") or "").lower() == filename.lower()]
+    if not rows:
+        return []
+    bm25 = BM25Okapi([_words(t) for t, _ in rows])
+    scores = bm25.get_scores(_words(question))
+    order = sorted(range(len(rows)), key=lambda i: scores[i], reverse=True)[:limit]
+    return [dict(rows[i][1], text=rows[i][0], score=round(float(scores[i]), 3)) for i in order]
+
+
 def smart_search(question: str, top_n: int = FINAL_TOP_N,
                  history: List[Dict[str, str]] = None) -> tuple:
     found, queries = multi_query_search(question, history=history)
     if USE_RERANKER and found:
         found = rerank(question, found, top_n=top_n)
-    return found[:top_n], queries
+    found = found[:top_n]
+    # A "where" question needs the office list in the context, not a map link.
+    if _is_location_question(question):
+        offices = _file_search("emergency_contacts_and_offices.txt", question, limit=2)
+        found = dedupe_chunks(offices + found)[:top_n + 2]
+    return found, queries
 
 
 def pack_context(found: List[Dict[str, Any]], max_words: int = MAX_CONTEXT_WORDS) -> tuple:
@@ -710,7 +741,36 @@ _ROMAN_URDU_WORDS = {
 }
 
 
+_URDU_SCRIPT_RE = re.compile(r"[\u0600-\u06FF]")
+
+# Common Urdu words -> English search words. Used only to build the retrieval
+# query; the answer still goes back in Urdu.
+_URDU_TERMS = {
+    "سیلاب": "flood", "زلزلہ": "earthquake", "خیمہ": "tent", "خیمے": "tents",
+    "راشن": "ration", "غذائی": "food", "خوراک": "food", "پانی": "water",
+    "عطیہ": "donation", "عطیات": "donation", "چندہ": "donation",
+    "زکوٰۃ": "zakat", "زکوة": "zakat", "صدقہ": "sadaqah",
+    "رضاکار": "volunteer", "رضاکارانہ": "volunteer", "تربیت": "training",
+    "دفتر": "office", "د فتر": "office", "رابطہ": "contact", "فون": "phone",
+    "نمبر": "number", "پتہ": "address", "کہاں": "where", "کیسے": "how",
+    "امداد": "relief", "بحالی": "rehabilitation", "پناہ": "shelter",
+    "صحت": "health", "تعلیم": "education", "ہنگامی": "emergency",
+    "پاکستان": "Pakistan", "فلسطین": "Palestine", "غزہ": "Gaza",
+    "عطیہ دینا": "donate", "دریافت": "ask", "معلومات": "information",
+    "نقصان": "damage", "متاثرین": "affected families", "خاندان": "families",
+}
+
+
+def _urdu_to_english(text: str) -> str:
+    """Build an English search query from Urdu words (best effort)."""
+    english = [eng for urdu, eng in _URDU_TERMS.items() if urdu in text]
+    english.extend(re.findall(r"[A-Za-z0-9]+(?:\.[A-Za-z]+)?", text))
+    return " ".join(dict.fromkeys(english)) or text
+
+
 def _detect_language(text: str) -> str:
+    if _URDU_SCRIPT_RE.search(text):
+        return "urdu"
     words = set(re.findall(r'\b[a-zA-Z]+\b', text.lower()))
     urdu_count = len(words & _ROMAN_URDU_WORDS)
     if urdu_count >= 2 or (len(words) > 0 and urdu_count / len(words) > 0.3):
@@ -782,7 +842,8 @@ RULES
 1. Use the retrieved documents first, and use several documents when the question needs it.
 2. Answer every part of a multi-part question. Give one short block or list for each part.
 3. Give exact numbers, dates, project names, donation categories and prices as written in
-   the context.
+   the context. Copy each number together with the exact noun or unit after it, for
+   example "130 machinery units", not "130 units".
 4. For statistics, name the number and its reporting period or source. Do not mix
    cumulative totals with 2025 figures.
 5. Do not invent policies, services, eligibility rules, statistics, prices, people or
@@ -811,7 +872,7 @@ RULES
 
 def ask_llm(question: str, found: List[Dict[str, Any]], extra_context: str = "",
             conversation_history: List[Dict[str, str]] = None,
-            language: str = "english") -> str:
+            language: str = "english", location: bool = False) -> str:
     if not VECTOR_DB_PATH.exists():
         return "Please build the local vector index first (python -m scripts.build_kb)."
 
@@ -832,8 +893,15 @@ def ask_llm(question: str, found: List[Dict[str, Any]], extra_context: str = "",
     if language == "roman_urdu":
         lang_instruction = ("\n\nIMPORTANT: Respond in Roman Urdu (Urdu written in English "
                             "letters). Keep technical terms in English.")
+    elif language == "urdu":
+        lang_instruction = ("\n\nIMPORTANT: Respond in Urdu using the Urdu script (اردو). "
+                            "Keep website addresses and phone numbers in English digits.")
     else:
         lang_instruction = "\n\nIMPORTANT: Respond in English."
+    if location:
+        lang_instruction += ("\n\nThe user asks for a location. List the offices, centres "
+                             "or hubs from the context with their city, address and phone "
+                             "number. Do not answer with a website or a map.")
 
     prompt = (RULES.replace("{INSUFFICIENT}", INSUFFICIENT)
               + f"\n\nCONTEXT:\n{context}{history_str}{lang_instruction}"
@@ -959,6 +1027,10 @@ _EMPTY_SOURCES_RE = re.compile(
     r"(?im)^[ \t]*(?:\*\*)?[ \t]*sources?[ \t]*(?:\*\*)?[ \t]*:?[ \t]*$")
 
 
+_BRACKET_RE = re.compile(r"\[[^\[\]\n]{0,120}\]")
+_NO_CITE_RE = re.compile(r"\b(implied|from (the )?context|sources? (say|said)|assumed)\b", re.I)
+
+
 def _clean_answer(text: str, allowed=None) -> str:
     """Keep citations that point to a retrieved file. Remove invented ones and
     empty 'Sources:' lines."""
@@ -966,14 +1038,22 @@ def _clean_answer(text: str, allowed=None) -> str:
     allowed = set(allowed or [])
 
     def _fix(match):
-        files = [f for f in _FILE_TOKEN_RE.findall(match.group(1)) if f in allowed]
-        if not files:
+        inner = match.group(0)[1:-1]
+        files = [f for f in _FILE_TOKEN_RE.findall(inner) if f in allowed]
+        if files:
+            return " [" + ", ".join(dict.fromkeys(files)) + "]"
+        if _FILE_TOKEN_RE.search(inner) or _NO_CITE_RE.search(inner):
             return ""
-        return " [" + ", ".join(dict.fromkeys(files)) + "]"
+        return match.group(0)
 
-    text = _CITATION_RE.sub(_fix, text)
-    text = _EMPTY_SOURCES_RE.sub("", text)
+    text = _BRACKET_RE.sub(_fix, text)
+    text = _clean_answer_spacing(text)
+    return text
+
+
+def _clean_answer_spacing(text: str) -> str:
     text = re.sub(r"[ \t]+\n", "\n", text)
+    text = re.sub(r"[ \t]{2,}", " ", text)
     text = re.sub(r"\n{3,}", "\n\n", text)
     return text.strip()
 
@@ -1030,13 +1110,15 @@ def ask(question: str, session_id: str = None, debug: bool = False) -> Dict[str,
                                 "`python -m scripts.build_kb` and try again.")
 
     t_ret = time.time()
-    found, queries = smart_search(q, top_n=FINAL_TOP_N, history=history)
+    search_q = _urdu_to_english(q) if language == "urdu" else q
+    found, queries = smart_search(search_q, top_n=FINAL_TOP_N, history=history)
     timings["retrieval"] = time.time() - t_ret
 
     context, _ = pack_context(found)
 
     t_llm = time.time()
-    answer_text = ask_llm(q, found, conversation_history=history, language=language)
+    answer_text = ask_llm(q, found, conversation_history=history, language=language,
+                          location=_is_location_question(q))
     timings["llm"] = time.time() - t_llm
 
     if answer_text.startswith("Unable to generate answer") or \
@@ -1054,9 +1136,24 @@ def ask(question: str, session_id: str = None, debug: bool = False) -> Dict[str,
         "i don't have enough information", "there is no information",
         "i cannot answer", "i can't answer", "i couldn't find specific",
     ]
-    insufficient = low == INSUFFICIENT.lower() or any(low.startswith(p) for p in insufficient_prefixes)
+    insufficient_hit = (low == INSUFFICIENT.lower()
+                        or any(low.startswith(p) for p in insufficient_prefixes))
+    # A refusal that continues with cited facts is useful: keep the facts and
+    # drop only the short caveat paragraph.
+    has_citation = bool(_FILE_TOKEN_RE.search(answer_text))
+    insufficient = insufficient_hit
+    if insufficient_hit and has_citation:
+        paragraphs = answer_text.split("\n\n")
+        first = paragraphs[0].strip().lower()
+        if len(paragraphs) > 1 and any(first.startswith(p) for p in insufficient_prefixes
+                                       + ["i couldn't verify"]):
+            answer_text = "\n\n".join(paragraphs[1:]).strip()
+            insufficient = False
     if insufficient:
-        if language == "roman_urdu":
+        if language == "urdu":
+            answer_text = ("مجھے اس سوال کا جواب alkhidmat کی سرکاری دستاویزات میں نہیں ملا۔ "
+                           "براہ کرم Alkhidmat سے رابطہ کریں: " + CONTACT_LINE)
+        elif language == "roman_urdu":
             answer_text = ("Mujhe is sawal ka jawab official Alkhidmat documents mein nahi mila. "
                            "Kya aap disaster services, volunteering ya donation ke baare mein "
                            "poochna chahenge? " + CONTACT_LINE)
