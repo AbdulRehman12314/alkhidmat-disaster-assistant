@@ -1,0 +1,38 @@
+{
+  "services": [
+    {
+      "name": "Tarpaulin",
+      "price_pkr": "3,000"
+    },
+    {
+      "name": "Shelter Tent",
+      "price_pkr": "25,000"
+    }
+  ],
+  "stats": [
+    {
+      "value": "70,150",
+      "label": "Volunteers"
+    },
+    {
+      "value": "70,358",
+      "label": "Shelter Homes"
+    },
+    {
+      "value": "119,413",
+      "label": "Ration Packages"
+    },
+    {
+      "value": "42",
+      "label": "Response Hubs"
+    },
+    {
+      "value": "121",
+      "label": "Trainings/Workshops"
+    },
+    {
+      "value": "1,572,582",
+      "label": "Total Beneficiaries"
+    }
+  ]
+}

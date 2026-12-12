@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Retrieval diagnostics — Alkhidmat Assistant</title>
+<style>
+  :root { --blue:#0060AE; --orange:#F26122; --ink:#1f2937; --line:#e5e7eb; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+         color:var(--ink); background:#f6f8fb; }
+  header { background:var(--blue); color:#fff; padding:14px 20px; display:flex;
+           justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  header a { color:#fff; font-size:13px; text-decoration:none; border:1px solid rgba(255,255,255,.5);
+             padding:5px 10px; border-radius:6px; }
+  main { max-width:1000px; margin:22px auto; padding:0 16px 40px; }
+  .search { display:flex; gap:8px; }
+  .search input { flex:1; padding:11px 13px; border:1px solid var(--line); border-radius:8px; font-size:14px; }
+  .search button { background:var(--orange); color:#fff; border:0; border-radius:8px;
+                   padding:11px 18px; font-size:14px; font-weight:600; cursor:pointer; }
+  .search button:disabled { opacity:.6; cursor:default; }
+  section { background:#fff; border:1px solid var(--line); border-radius:10px;
+            padding:14px 16px; margin-top:16px; }
+  section h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em;
+               color:var(--blue); margin:0 0 8px; }
+  pre { margin:0; white-space:pre-wrap; word-break:break-word; font-size:12.5px; line-height:1.55;
+        font-family:ui-monospace,Consolas,monospace; }
+  .tag { display:inline-block; background:#eef4fb; color:var(--blue); border-radius:4px;
+         padding:1px 6px; font-size:12px; margin:0 4px 4px 0; }
+  .muted { color:#6b7280; font-size:13px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Retrieval diagnostics</h1>
+  <a href="/">Back to chat</a>
+</header>
+<main>
+  <p class="muted">This page shows what the assistant searched, what it found and the context sent to
+  the language model. Use it to see if a wrong answer comes from retrieval or from generation.</p>
+  <div class="search">
+    <input id="q" placeholder="Ask a test question…" autocomplete="off">
+    <button id="go">Run</button>
+  </div>
+  <section><h2>Search queries</h2><pre id="queries">—</pre></section>
+  <section><h2>Retrieved chunks</h2><pre id="retrieved">—</pre></section>
+  <section><h2>Context sent to the model</h2><pre id="context">—</pre></section>
+  <section><h2>Answer and sources</h2><pre id="answer">—</pre></section>
+</main>
+<script>
+(function () {
+  var input = document.getElementById('q');
+  var button = document.getElementById('go');
+  var out = {
+    queries: document.getElementById('queries'),
+    retrieved: document.getElementById('retrieved'),
+    context: document.getElementById('context'),
+    answer: document.getElementById('answer')
+  };
+  function show(id, text) { out[id].textContent = text; }
+  async function run() {
+    var question = input.value.trim();
+    if (!question) return;
+    button.disabled = true;
+    show('answer', 'Working…');
+    try {
+      var res = await fetch('/chat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ message: question, debug: true, session_id: 'debug-page' })
+      });
+      var data = await res.json();
+      if (data.error) throw new Error(data.error);
+      var d = data.debug || {};
+      show('queries', (d.queries || []).map(function (q, i) { return (i + 1) + '. ' + q; }).join('\n') || '—');
+      show('retrieved', (d.retrieved || []).map(function (r) {
+        return '[' + (r.id || '') + '] ' + (r.source_file || '') +
+               (r.section ? ' | ' + r.section : '') + ' score=' + r.score + '\n  ' + r.preview;
+      }).join('\n\n') || 'No chunk found.');
+      show('context', d.context || '—');
+      show('answer', (d.answer || data.answer || '') + '\n\nSources: ' +
+           ((data.sources || []).join(', ') || 'none'));
+    } catch (err) {
+      show('answer', 'Error: ' + err.message);
+    } finally {
+      button.disabled = false;
+    }
+  }
+  button.addEventListener('click', run);
+  input.addEventListener('keydown', function (e) { if (e.key === 'Enter') run(); });
+})();
+</script>
+</body>
+</html>

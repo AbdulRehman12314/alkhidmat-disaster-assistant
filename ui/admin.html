@@ -1,0 +1,338 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Admin — Alkhidmat Disaster Assistant</title>
+<link rel="icon" type="image/svg+xml" href="/static/logos/alkhidmat_logo.svg">
+<style>
+  :root { --blue:#0060AE; --navy:#0B2C50; --orange:#F26122; --ink:#22303C;
+          --bg:#F4F7FA; --line:#DDE6EF; --muted:#5B7085; --ok:#1E8E5A; --bad:#C4342B; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; }
+  header { background:linear-gradient(120deg,var(--navy),var(--blue)); color:#fff; padding:14px 22px;
+           display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:17px; }
+  header .spacer { margin-left:auto; }
+  header a, header button { font-size:13px; }
+  .ghost { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.35);
+           border-radius:8px; padding:7px 12px; cursor:pointer; text-decoration:none; }
+  .ghost:hover { background:rgba(255,255,255,.24); }
+  main { max-width:1080px; margin:22px auto; padding:0 18px 40px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px;
+          box-shadow:0 2px 8px rgba(11,44,80,.05); margin-bottom:18px; }
+  .card h2 { font-size:15px; color:var(--navy); margin-bottom:12px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  input[type=text], input[type=password], input[type=file] {
+    padding:10px 12px; border:1px solid #C9D6E3; border-radius:8px; font-family:inherit; font-size:14px; }
+  input[type=text]:focus, input[type=password]:focus { border-color:var(--blue); outline:none; }
+  button.primary { background:var(--orange); color:#fff; border:0; border-radius:8px;
+                   padding:10px 16px; font-size:13.5px; font-weight:600; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--blue); border:1px solid var(--blue);
+                     border-radius:8px; padding:9px 14px; font-size:13px; cursor:pointer; }
+  button.danger { background:#fff; color:var(--bad); border:1px solid #E5B7B3;
+                  border-radius:7px; padding:6px 10px; font-size:12px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  th { text-align:left; color:var(--muted); font-weight:600; font-size:11.5px;
+       text-transform:uppercase; letter-spacing:.04em; padding:8px 6px; border-bottom:1px solid var(--line); }
+  td { padding:9px 6px; border-bottom:1px solid #EDF2F7; vertical-align:top; }
+  .pill { display:inline-block; padding:2px 8px; border-radius:999px; font-size:11px; font-weight:600; }
+  .pill.indexed { background:#E4F4EC; color:var(--ok); }
+  .pill.pending { background:#FDF1E7; color:#A65A12; }
+  .pill.error { background:#FBE9E8; color:var(--bad); }
+  .muted { color:var(--muted); font-size:12px; }
+  .msg { margin-top:10px; font-size:13px; }
+  .msg.err { color:var(--bad); }
+  .msg.ok { color:var(--ok); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; }
+  .stat { background:#F7FAFD; border:1px solid var(--line); border-radius:10px; padding:12px; }
+  .stat b { display:block; font-size:20px; color:var(--blue); }
+  .stat span { font-size:11.5px; color:var(--muted); }
+  .hidden { display:none !important; }
+  footer { text-align:center; font-size:11.5px; color:var(--muted); padding:12px; }
+  #login { max-width:420px; margin:70px auto; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Alkhidmat Disaster Assistant — Admin</h1>
+  <div class="spacer"></div>
+  <a class="ghost" href="/">Chat</a>
+  <a class="ghost" href="/status">IT status</a>
+  <a class="ghost" href="/debug">Diagnostics</a>
+  <button class="ghost hidden" id="logout">Log out</button>
+</header>
+
+<main>
+  <!-- Login -->
+  <section class="card hidden" id="login">
+    <h2>Admin sign in</h2>
+    <p class="muted">Enter the admin token. It is in <code>data/admin_token.txt</code> on the server,
+      or in the <code>ADMIN_TOKEN</code> setting.</p>
+    <div class="row" style="margin-top:12px">
+      <input type="password" id="token" placeholder="Admin token" style="flex:1" autocomplete="off">
+      <button class="primary" id="loginBtn">Sign in</button>
+    </div>
+    <div class="msg err" id="loginMsg"></div>
+  </section>
+
+  <section id="app" class="hidden">
+    <!-- Upload -->
+    <div class="card">
+      <h2>Add or update a document</h2>
+      <p class="muted">PDF, TXT, CSV, JSON, HTML or MD. Maximum 10 MB. The index rebuilds after upload.</p>
+      <div class="row" style="margin-top:12px">
+        <input type="file" id="file" accept=".pdf,.txt,.csv,.json,.html,.htm,.md">
+        <button class="primary" id="uploadBtn">Upload and index</button>
+        <button class="secondary" id="reindexBtn">Rebuild index</button>
+      </div>
+      <div class="msg" id="uploadMsg"></div>
+    </div>
+
+    <!-- Documents -->
+    <div class="card">
+      <h2>Knowledge base documents <span class="muted" id="docCount"></span></h2>
+      <table>
+        <thead><tr><th>File</th><th>Size</th><th>Chunks</th><th>Version</th><th>Status</th><th>Updated</th><th></th></tr></thead>
+        <tbody id="docRows"><tr><td colspan="7" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- Unanswered -->
+    <div class="card">
+      <h2>Unanswered questions</h2>
+      <p class="muted">Questions where the assistant could not find verified evidence.
+        Add a document about them, then mark them resolved.</p>
+      <table>
+        <thead><tr><th>Time</th><th>Question</th><th></th></tr></thead>
+        <tbody id="unRows"><tr><td colspan="3" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+
+    <!-- System -->
+    <div class="card">
+      <h2>System</h2>
+      <div class="grid" id="sysStats"></div>
+      <div class="row" style="margin-top:14px">
+        <button class="secondary" id="backupBtn">Create backup now</button>
+        <span class="muted" id="backupInfo"></span>
+      </div>
+      <div class="msg" id="backupMsg"></div>
+    </div>
+
+    <!-- Audit -->
+    <div class="card">
+      <h2>Audit log (latest 100)</h2>
+      <table>
+        <thead><tr><th>Time</th><th>Action</th><th>Detail</th><th>IP</th></tr></thead>
+        <tbody id="auditRows"><tr><td colspan="4" class="muted">Loading…</td></tr></tbody>
+      </table>
+    </div>
+  </section>
+</main>
+<footer>Alkhidmat Foundation Pakistan — internal admin tool</footer>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let token = sessionStorage.getItem('adminToken') || '';
+
+function headers(extra) {
+  return Object.assign({'X-Admin-Token': token}, extra || {});
+}
+
+async function api(path, options) {
+  const res = await fetch(path, Object.assign({headers: headers()}, options || {}));
+  if (res.status === 401) { showLogin(); throw new Error('Session expired. Sign in again.'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.detail || data.error || ('HTTP ' + res.status));
+  return data;
+}
+
+function esc(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g,
+    (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function showLogin() {
+  $('login').classList.remove('hidden');
+  $('app').classList.add('hidden');
+  $('logout').classList.add('hidden');
+}
+
+function showApp() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('logout').classList.remove('hidden');
+  loadAll();
+}
+
+async function login() {
+  token = $('token').value.trim();
+  $('loginMsg').textContent = '';
+  if (!token) { $('loginMsg').textContent = 'Type the token first.'; return; }
+  try {
+    await api('/api/admin/login', {method: 'POST'});
+    sessionStorage.setItem('adminToken', token);
+    $('token').value = '';
+    showApp();
+  } catch (err) {
+    $('loginMsg').textContent = err.message;
+  }
+}
+
+async function loadDocuments() {
+  try {
+    const data = await api('/api/admin/documents');
+    $('docCount').textContent = '(' + data.documents.length + ')';
+    $('docRows').innerHTML = data.documents.map((d) => `
+      <tr>
+        <td>${esc(d.name)}</td>
+        <td>${(d.size / 1024).toFixed(1)} KB</td>
+        <td>${d.chunks || 0}</td>
+        <td>v${d.version || 1}</td>
+        <td><span class="pill ${esc(d.status)}">${esc(d.status)}</span></td>
+        <td class="muted">${esc(d.updated_at || d.uploaded_at || '')}</td>
+        <td><button class="danger" data-archive="${esc(d.name)}">Archive</button></td>
+      </tr>`).join('') || '<tr><td colspan="7" class="muted">No documents.</td></tr>';
+  } catch (err) {
+    $('docRows').innerHTML = '<tr><td colspan="7" class="msg err">' + esc(err.message) + '</td></tr>';
+  }
+}
+
+async function loadUnanswered() {
+  try {
+    const data = await api('/api/admin/unanswered');
+    $('unRows').innerHTML = data.unanswered.map((u) => `
+      <tr>
+        <td class="muted">${esc(u.ts)}</td>
+        <td>${esc(u.question)}</td>
+        <td><button class="secondary" data-resolve="${u.id}">Resolved</button></td>
+      </tr>`).join('') || '<tr><td colspan="3" class="muted">Nothing open. Good.</td></tr>';
+  } catch (err) {
+    $('unRows').innerHTML = '<tr><td colspan="3" class="msg err">' + esc(err.message) + '</td></tr>';
+  }
+}
+
+async function loadStats() {
+  try {
+    const data = await api('/api/admin/stats');
+    const u = data.usage, s = data.database;
+    $('sysStats').innerHTML = `
+      <div class="stat"><b>${u.requests_total}</b><span>requests (7 days)</span></div>
+      <div class="stat"><b>${u.requests_today}</b><span>requests today</span></div>
+      <div class="stat"><b>${u.avg_response_ms} ms</b><span>average answer time</span></div>
+      <div class="stat"><b>${u.slow_requests}</b><span>slow answers (&gt;20 s)</span></div>
+      <div class="stat"><b>${u.unanswered_open}</b><span>open questions</span></div>
+      <div class="stat"><b>${data.index_chunks}</b><span>index chunks</span></div>
+      <div class="stat"><b>${s.app_db_mb} MB</b><span>admin database</span></div>
+      <div class="stat"><b>${s.vector_db_mb} MB</b><span>vector index</span></div>`;
+    $('backupInfo').textContent = s.last_backup ? ('Last backup: ' + s.last_backup) : 'No backup yet.';
+  } catch (err) {
+    $('sysStats').innerHTML = '<div class="msg err">' + esc(err.message) + '</div>';
+  }
+}
+
+async function loadAudit() {
+  try {
+    const data = await api('/api/admin/audit');
+    $('auditRows').innerHTML = data.audit.map((a) => `
+      <tr><td class="muted">${esc(a.ts)}</td><td>${esc(a.action)}</td>
+      <td>${esc(a.detail)}</td><td class="muted">${esc(a.ip)}</td></tr>`).join('')
+      || '<tr><td colspan="4" class="muted">No entries.</td></tr>';
+  } catch (err) {
+    $('auditRows').innerHTML = '<tr><td colspan="4" class="msg err">' + esc(err.message) + '</td></tr>';
+  }
+}
+
+function loadAll() { loadDocuments(); loadUnanswered(); loadStats(); loadAudit(); }
+
+async function upload() {
+  const file = $('file').files[0];
+  if (!file) { $('uploadMsg').textContent = 'Choose a file first.'; return; }
+  const form = new FormData();
+  form.append('file', file);
+  $('uploadMsg').className = 'msg';
+  $('uploadMsg').textContent = 'Uploading and indexing ' + file.name + '…';
+  $('uploadBtn').disabled = true;
+  try {
+    const data = await api('/api/admin/documents', {method: 'POST', body: form});
+    $('uploadMsg').className = 'msg ok';
+    $('uploadMsg').textContent = 'Indexed ' + data.name + '. ' + data.chunks_this_file +
+      ' chunks from this file, ' + data.chunks_total + ' chunks in total.';
+    $('file').value = '';
+    loadAll();
+  } catch (err) {
+    $('uploadMsg').className = 'msg err';
+    $('uploadMsg').textContent = err.message;
+  } finally {
+    $('uploadBtn').disabled = false;
+  }
+}
+
+async function reindex() {
+  $('uploadMsg').className = 'msg';
+  $('uploadMsg').textContent = 'Rebuilding the index…';
+  $('reindexBtn').disabled = true;
+  try {
+    const data = await api('/api/admin/reindex', {method: 'POST'});
+    $('uploadMsg').className = 'msg ok';
+    $('uploadMsg').textContent = 'Index rebuilt: ' + data.chunks_total + ' chunks in ' + data.seconds + ' s.';
+    loadAll();
+  } catch (err) {
+    $('uploadMsg').className = 'msg err';
+    $('uploadMsg').textContent = err.message;
+  } finally {
+    $('reindexBtn').disabled = false;
+  }
+}
+
+async function archive(name) {
+  if (!confirm('Archive ' + name + '? It leaves the live knowledge base.')) return;
+  try {
+    await api('/api/admin/documents/' + encodeURIComponent(name), {method: 'DELETE'});
+    loadAll();
+  } catch (err) { alert(err.message); }
+}
+
+async function resolveItem(id) {
+  try {
+    await api('/api/admin/unanswered/' + id + '/resolve', {method: 'POST'});
+    loadUnanswered(); loadStats();
+  } catch (err) { alert(err.message); }
+}
+
+async function backup() {
+  $('backupMsg').className = 'msg';
+  $('backupMsg').textContent = 'Creating backup…';
+  try {
+    const data = await api('/api/admin/backup', {method: 'POST'});
+    $('backupMsg').className = 'msg ok';
+    $('backupMsg').textContent = 'Backup saved: ' + data.backup;
+    loadStats();
+  } catch (err) {
+    $('backupMsg').className = 'msg err';
+    $('backupMsg').textContent = err.message;
+  }
+}
+
+$('loginBtn').onclick = login;
+$('token').addEventListener('keydown', (e) => { if (e.key === 'Enter') login(); });
+$('logout').onclick = () => { sessionStorage.removeItem('adminToken'); token = ''; showLogin(); };
+$('uploadBtn').onclick = upload;
+$('reindexBtn').onclick = reindex;
+$('backupBtn').onclick = backup;
+document.addEventListener('click', (e) => {
+  const a = e.target.dataset || {};
+  if (a.archive) archive(a.archive);
+  if (a.resolve) resolveItem(a.resolve);
+});
+
+if (token) {
+  api('/api/admin/login', {method: 'POST'}).then(showApp).catch(showLogin);
+} else {
+  showLogin();
+}
+</script>
+</body>
+</html>

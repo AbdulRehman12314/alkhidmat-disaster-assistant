@@ -1,0 +1,13 @@
+.env
+.venv/
+__pycache__/
+*.pyc
+server.log
+agent.md
+data/vectors.db
+data/app.db
+data/admin_token.txt
+data/backups/
+data/app.log
+data/chat_log.md
+.pytest_cache/

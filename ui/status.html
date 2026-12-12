@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>System status — Alkhidmat Disaster Assistant</title>
+<link rel="icon" type="image/svg+xml" href="/static/logos/alkhidmat_logo.svg">
+<style>
+  :root { --blue:#0060AE; --navy:#0B2C50; --orange:#F26122; --ink:#22303C;
+          --bg:#F4F7FA; --line:#DDE6EF; --muted:#5B7085; --ok:#1E8E5A; --bad:#C4342B; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { font-family:'Segoe UI',system-ui,sans-serif; background:var(--bg); color:var(--ink); min-height:100vh; }
+  header { background:linear-gradient(120deg,var(--navy),var(--blue)); color:#fff; padding:14px 22px;
+           display:flex; align-items:center; gap:12px; flex-wrap:wrap; }
+  header h1 { font-size:17px; }
+  header .spacer { margin-left:auto; }
+  .ghost { background:rgba(255,255,255,.14); color:#fff; border:1px solid rgba(255,255,255,.35);
+           border-radius:8px; padding:7px 12px; cursor:pointer; text-decoration:none; font-size:13px; }
+  .ghost:hover { background:rgba(255,255,255,.24); }
+  main { max-width:1080px; margin:22px auto; padding:0 18px 40px; }
+  .card { background:#fff; border:1px solid var(--line); border-radius:12px; padding:18px;
+          box-shadow:0 2px 8px rgba(11,44,80,.05); margin-bottom:18px; }
+  .banner { display:flex; align-items:center; gap:12px; font-size:15px; font-weight:600; }
+  .dot { width:12px; height:12px; border-radius:50%; background:#B9C6D3; }
+  .dot.ok { background:var(--ok); }
+  .dot.bad { background:var(--bad); }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(160px,1fr)); gap:12px; margin-top:16px; }
+  .stat { background:#F7FAFD; border:1px solid var(--line); border-radius:10px; padding:13px; }
+  .stat b { display:block; font-size:20px; color:var(--blue); }
+  .stat span { font-size:11.5px; color:var(--muted); }
+  h2 { font-size:14px; color:var(--navy); margin-bottom:10px; }
+  table { width:100%; border-collapse:collapse; font-size:13px; }
+  td { padding:8px 6px; border-bottom:1px solid #EDF2F7; }
+  td:first-child { color:var(--muted); width:200px; }
+  .muted { color:var(--muted); font-size:12px; }
+  footer { text-align:center; font-size:11.5px; color:var(--muted); padding:12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Alkhidmat Disaster Assistant — System status</h1>
+  <div class="spacer"></div>
+  <a class="ghost" href="/">Chat</a>
+  <a class="ghost" href="/admin">Admin</a>
+</header>
+<main>
+  <div class="card">
+    <div class="banner"><span class="dot" id="dot"></span><span id="headline">Checking…</span></div>
+    <div class="muted" id="updated" style="margin-top:6px"></div>
+    <div class="grid" id="stats"></div>
+  </div>
+  <div class="card">
+    <h2>Service details</h2>
+    <table id="details"><tr><td colspan="2" class="muted">Loading…</td></tr></table>
+  </div>
+  <p class="muted">This page refreshes every 10 seconds. It shows no secrets.</p>
+</main>
+<footer>Alkhidmat Foundation Pakistan — Disaster Management AI Assistant</footer>
+<script>
+const $ = (id) => document.getElementById(id);
+
+function esc(text) {
+  return String(text == null ? '' : text).replace(/[&<>"']/g,
+    (c) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+function uptime(seconds) {
+  const d = Math.floor(seconds / 86400);
+  const h = Math.floor((seconds % 86400) / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  return (d ? d + 'd ' : '') + h + 'h ' + m + 'm';
+}
+
+async function refresh() {
+  try {
+    const res = await fetch('/api/status', {cache: 'no-store'});
+    const data = await res.json();
+    const healthy = data.status === 'ok';
+    $('dot').className = 'dot ' + (healthy ? 'ok' : 'bad');
+    $('headline').textContent = healthy ? 'All systems operational' : 'Degraded — check the index';
+    $('updated').textContent = 'Last check: ' + new Date().toLocaleTimeString() +
+      ' — endpoint returned HTTP ' + res.status;
+    const u = data.usage, s = data.database, i = data.index;
+    $('stats').innerHTML = `
+      <div class="stat"><b>${uptime(data.uptime_seconds)}</b><span>server uptime</span></div>
+      <div class="stat"><b>${i.chunks}</b><span>index chunks</span></div>
+      <div class="stat"><b>${i.files}</b><span>indexed files</span></div>
+      <div class="stat"><b>${data.documents}</b><span>documents</span></div>
+      <div class="stat"><b>${u.requests_today}</b><span>requests today</span></div>
+      <div class="stat"><b>${u.avg_response_ms} ms</b><span>average response</span></div>
+      <div class="stat"><b>${u.slow_requests}</b><span>slow (&gt;20 s)</span></div>
+      <div class="stat"><b>${u.failed_requests}</b><span>failed requests</span></div>`;
+    $('details').innerHTML = `
+      <tr><td>Status</td><td>${esc(data.status)}</td></tr>
+      <tr><td>Index built</td><td>${i.built ? 'yes' : 'no'}</td></tr>
+      <tr><td>LLM model</td><td>${esc(data.llm.model)}</td></tr>
+      <tr><td>Gemini key set</td><td>${data.llm.gemini_key ? 'yes' : 'no'}</td></tr>
+      <tr><td>Groq key set</td><td>${data.llm.groq_key ? 'yes' : 'no'}</td></tr>
+      <tr><td>Vector database</td><td>${esc(s.vector_db)} (${s.vector_db_mb} MB)</td></tr>
+      <tr><td>Admin database</td><td>${esc(s.app_db)} (${s.app_db_mb} MB)</td></tr>
+      <tr><td>Last backup</td><td>${s.last_backup ? esc(s.last_backup) : 'none yet'}</td></tr>
+      <tr><td>Open unanswered</td><td>${u.unanswered_open}</td></tr>`;
+  } catch (err) {
+    $('dot').className = 'dot bad';
+    $('headline').textContent = 'Server not reachable';
+    $('updated').textContent = err.message;
+  }
+}
+
+refresh();
+setInterval(refresh, 10000);
+</script>
+</body>
+</html>

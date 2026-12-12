@@ -1,0 +1,9 @@
+services:
+  - type: web
+    name: alkhidmat-disaster-assistant
+    runtime: docker
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: CORS_ORIGINS
+        value: https://huggingface.co,https://*.hf.space
