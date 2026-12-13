@@ -1029,6 +1029,9 @@ _EMPTY_SOURCES_RE = re.compile(
 
 _BRACKET_RE = re.compile(r"\[[^\[\]\n]{0,120}\]")
 _NO_CITE_RE = re.compile(r"\b(implied|from (the )?context|sources? (say|said)|assumed)\b", re.I)
+# "(implied from context)" and similar notes are not citations.
+_CONTEXT_NOTE_RE = re.compile(
+    r"\s*\(\s*(?:implied|inferred)\s+(?:from|by)\s+(?:the\s+)?context\s*\)", re.I)
 
 
 def _clean_answer(text: str, allowed=None) -> str:
@@ -1047,6 +1050,7 @@ def _clean_answer(text: str, allowed=None) -> str:
         return match.group(0)
 
     text = _BRACKET_RE.sub(_fix, text)
+    text = _CONTEXT_NOTE_RE.sub("", text)
     text = _clean_answer_spacing(text)
     return text
 

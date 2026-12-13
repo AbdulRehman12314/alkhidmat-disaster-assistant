@@ -27,6 +27,10 @@ Sign in with the admin token. Ask IT for it.
 3. Check the status column. It must show **indexed**.
 4. Ask a test question in the chat page.
 
+If the page says the file has no readable text, the chat cannot use it. This
+happens with a scanned PDF that has no text layer. Save the PDF with a text
+layer, or upload a TXT or CSV version. The status column then shows **no_text**.
+
 Uploading a file with the same name replaces it and raises its version.
 
 **Archive a document**

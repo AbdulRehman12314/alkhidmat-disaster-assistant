@@ -33,7 +33,32 @@ python -u server.py
 
 Put it behind systemd or `nohup`. Use Nginx as a reverse proxy (below).
 
+When you run uvicorn directly, keep the two proxy headers so the rate limit
+sees the real client address:
+
+```bash
+python -m uvicorn server:app --host 127.0.0.1 --port 8000 \
+  --proxy-headers --forwarded-allow-ips 127.0.0.1
+```
+
 ## 4. HTTPS with Nginx
+
+A ready config is in `deploy/nginx.conf`. It has HTTP-to-HTTPS redirect, TLS,
+security headers, a 5 requests/second limit per IP on `/chat`, and the
+`X-Forwarded-For` header that the app needs for per-user rate limits.
+
+```bash
+sudo cp deploy/nginx.conf /etc/nginx/sites-available/alkhidmat.conf
+sudo nano /etc/nginx/sites-available/alkhidmat.conf   # set the domain
+sudo ln -s /etc/nginx/sites-available/alkhidmat.conf /etc/nginx/sites-enabled/
+sudo nginx -t && sudo systemctl reload nginx
+sudo certbot --nginx -d assistant.example.org          # get the certificate
+```
+
+The app must not be reachable directly on port 8000 from the internet. Close
+the port in the firewall (`ufw deny 8000`) so every request passes Nginx.
+
+Minimal version of the same config:
 
 ```nginx
 server {
@@ -67,7 +92,8 @@ Get a certificate with `certbot --nginx -d assistant.example.org`.
 | `GROQ_API_KEY`, `GROQ_API_KEYS` | Fallback keys, comma separated |
 | `LLM_MODEL`, `GROQ_MODEL` | Model names |
 | `LLM_TIMEOUT_MS` | Stop a stuck model call (default 45000) |
-| `ADMIN_TOKEN` | Admin password. Keep it long and random |
+| `ADMIN_TOKEN` | Admin role: read and write. Keep it long and random |
+| `VIEWER_TOKEN` | Optional viewer role: read only. Leave empty to disable |
 | `RATE_LIMIT_PER_HOUR` | Chat requests per IP per hour |
 | `CORS_ORIGINS` | Allowed origins, comma separated. Use the real domain in production |
 | `API_HOST`, `API_PORT` | Bind address |

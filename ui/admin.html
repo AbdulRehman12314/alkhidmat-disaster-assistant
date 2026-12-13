@@ -78,8 +78,9 @@
   </section>
 
   <section id="app" class="hidden">
+    <div class="msg" id="roleMsg"></div>
     <!-- Upload -->
-    <div class="card">
+    <div class="card" id="uploadCard">
       <h2>Add or update a document</h2>
       <p class="muted">PDF, TXT, CSV, JSON, HTML or MD. Maximum 10 MB. The index rebuilds after upload.</p>
       <div class="row" style="margin-top:12px">
@@ -136,6 +137,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 let token = sessionStorage.getItem('adminToken') || '';
+let role = sessionStorage.getItem('adminRole') || '';
 
 function headers(extra) {
   return Object.assign({'X-Admin-Token': token}, extra || {});
@@ -167,14 +169,24 @@ function showApp() {
   loadAll();
 }
 
+function applyRole() {
+  const viewer = role === 'viewer';
+  $('uploadCard').classList.toggle('hidden', viewer);
+  $('backupBtn').classList.toggle('hidden', viewer);
+  $('roleMsg').textContent = viewer ? 'Signed in as viewer: read-only access.' : '';
+}
+
 async function login() {
   token = $('token').value.trim();
   $('loginMsg').textContent = '';
   if (!token) { $('loginMsg').textContent = 'Type the token first.'; return; }
   try {
-    await api('/api/admin/login', {method: 'POST'});
+    const data = await api('/api/admin/login', {method: 'POST'});
+    role = data.role || 'admin';
     sessionStorage.setItem('adminToken', token);
+    sessionStorage.setItem('adminRole', role);
     $('token').value = '';
+    applyRole();
     showApp();
   } catch (err) {
     $('loginMsg').textContent = err.message;
@@ -257,9 +269,14 @@ async function upload() {
   $('uploadBtn').disabled = true;
   try {
     const data = await api('/api/admin/documents', {method: 'POST', body: form});
-    $('uploadMsg').className = 'msg ok';
-    $('uploadMsg').textContent = 'Indexed ' + data.name + '. ' + data.chunks_this_file +
-      ' chunks from this file, ' + data.chunks_total + ' chunks in total.';
+    if (data.warning) {
+      $('uploadMsg').className = 'msg err';
+      $('uploadMsg').textContent = 'Saved ' + data.name + '. ' + data.warning;
+    } else {
+      $('uploadMsg').className = 'msg ok';
+      $('uploadMsg').textContent = 'Indexed ' + data.name + '. ' + data.chunks_this_file +
+        ' chunks from this file, ' + data.chunks_total + ' chunks in total.';
+    }
     $('file').value = '';
     loadAll();
   } catch (err) {
@@ -329,7 +346,12 @@ document.addEventListener('click', (e) => {
 });
 
 if (token) {
-  api('/api/admin/login', {method: 'POST'}).then(showApp).catch(showLogin);
+  api('/api/admin/login', {method: 'POST'}).then((data) => {
+    role = data.role || 'admin';
+    sessionStorage.setItem('adminRole', role);
+    applyRole();
+    showApp();
+  }).catch(showLogin);
 } else {
   showLogin();
 }

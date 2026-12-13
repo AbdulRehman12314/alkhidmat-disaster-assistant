@@ -8,13 +8,14 @@ import logging
 import time
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 import config
 import rag_engine
+import security
 import storage
-from security import require_admin
+from security import require_admin, require_viewer
 
 router = APIRouter()
 logger = logging.getLogger("alkhidmat.admin")
@@ -27,13 +28,19 @@ def _ip(request: Request) -> str:
 
 
 @router.post("/api/admin/login")
-def admin_login(request: Request, admin: str = Depends(require_admin)):
-    storage.log_audit("login", "token accepted", ip=_ip(request))
-    return {"ok": True, "role": admin}
+def admin_login(request: Request, x_admin_token: str = Header(default="")):
+    ip = _ip(request)
+    security.check_login_limit(ip)
+    role = security.role_for(x_admin_token)
+    if not role:
+        security.note_login_failure(ip)
+        raise HTTPException(status_code=401, detail="Invalid token")
+    storage.log_audit("login", f"role={role}", actor=role, ip=ip)
+    return {"ok": True, "role": role}
 
 
 @router.get("/api/admin/documents")
-def documents(admin: str = Depends(require_admin)):
+def documents(admin: str = Depends(require_viewer)):
     storage.sync_documents()
     return {"documents": storage.list_documents()}
 
@@ -52,11 +59,21 @@ async def upload_document(request: Request, file: UploadFile = File(...),
         count = rag_engine.rebuild_index()
         counts = rag_engine.index_summary()
         storage.mark_all_indexed(counts)
-        storage.set_document_status(saved["name"], "indexed", counts.get(saved["name"], 0))
+        this_file = counts.get(saved["name"], 0)
+        warning = ""
+        if not this_file:
+            # Example: a scanned PDF with no text layer.
+            storage.set_document_status(saved["name"], "no_text", 0)
+            warning = ("This file has no readable text, so the chat cannot use it. "
+                       "Save the PDF with a text layer, or upload a TXT or CSV version.")
+            storage.log_audit("upload_no_text", f"{saved['name']} ({saved['size']} bytes)",
+                              actor=admin, ip=_ip(request))
+        else:
+            storage.set_document_status(saved["name"], "indexed", this_file)
         storage.log_audit("upload", f"{saved['name']} ({saved['size']} bytes), index={count}",
-                          ip=_ip(request))
+                          actor=admin, ip=_ip(request))
         return {"ok": True, "name": saved["name"], "chunks_total": count,
-                "chunks_this_file": counts.get(saved["name"], 0)}
+                "chunks_this_file": this_file, "warning": warning}
     except Exception as exc:
         storage.set_document_status(saved["name"], "error")
         storage.log_audit("reindex_failed", f"{saved['name']}: {exc}", ip=_ip(request))
@@ -73,7 +90,7 @@ def archive_document(name: str, request: Request, admin: str = Depends(require_a
         storage.mark_all_indexed(rag_engine.index_summary())
     except Exception as exc:
         raise HTTPException(status_code=500, detail=f"Archived, but reindex failed: {exc}")
-    storage.log_audit("archive", f"{name}, index={count}", ip=_ip(request))
+    storage.log_audit("archive", f"{name}, index={count}", actor=admin, ip=_ip(request))
     return {"ok": True, "chunks_total": count}
 
 
@@ -88,12 +105,12 @@ def reindex(request: Request, admin: str = Depends(require_admin)):
         storage.log_audit("reindex_failed", str(exc), ip=_ip(request))
         raise HTTPException(status_code=500, detail=f"Reindex failed: {exc}")
     duration = round(time.time() - started, 1)
-    storage.log_audit("reindex", f"{count} chunks in {duration}s", ip=_ip(request))
+    storage.log_audit("reindex", f"{count} chunks in {duration}s", actor=admin, ip=_ip(request))
     return {"ok": True, "chunks_total": count, "seconds": duration}
 
 
 @router.get("/api/admin/unanswered")
-def unanswered(admin: str = Depends(require_admin)):
+def unanswered(admin: str = Depends(require_viewer)):
     return {"unanswered": storage.list_unanswered()}
 
 
@@ -101,17 +118,17 @@ def unanswered(admin: str = Depends(require_admin)):
 def resolve(item_id: int, request: Request, admin: str = Depends(require_admin)):
     if not storage.resolve_unanswered(item_id):
         raise HTTPException(status_code=404, detail="Item not found")
-    storage.log_audit("unanswered_resolved", f"id={item_id}", ip=_ip(request))
+    storage.log_audit("unanswered_resolved", f"id={item_id}", actor=admin, ip=_ip(request))
     return {"ok": True}
 
 
 @router.get("/api/admin/audit")
-def audit(admin: str = Depends(require_admin)):
+def audit(admin: str = Depends(require_viewer)):
     return {"audit": storage.list_audit(200)}
 
 
 @router.get("/api/admin/stats")
-def admin_stats(admin: str = Depends(require_admin)):
+def admin_stats(admin: str = Depends(require_viewer)):
     return {
         "usage": storage.usage_stats(),
         "database": storage.database_status(),
@@ -127,7 +144,7 @@ def backup(request: Request, admin: str = Depends(require_admin)):
     except Exception as exc:
         storage.log_audit("backup_failed", str(exc), ip=_ip(request))
         raise HTTPException(status_code=500, detail=f"Backup failed: {exc}")
-    storage.log_audit("backup", result["backup"], ip=_ip(request))
+    storage.log_audit("backup", result["backup"], actor=admin, ip=_ip(request))
     return {"ok": True, **result}
 
 

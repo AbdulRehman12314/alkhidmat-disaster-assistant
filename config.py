@@ -56,6 +56,9 @@ API_PORT = int(os.getenv("PORT") or os.getenv("API_PORT", "8000"))
 # once and saved in data/admin_token.txt.
 import secrets as _secrets  # noqa: E402
 
+# Optional read-only role for the dashboards. Empty means disabled.
+VIEWER_TOKEN = os.getenv("VIEWER_TOKEN", "").strip()
+
 ADMIN_TOKEN = os.getenv("ADMIN_TOKEN", "").strip()
 if not ADMIN_TOKEN:
     _token_file = ROOT / "data" / "admin_token.txt"

@@ -17,6 +17,17 @@ donations and contacts. Answers come only from the local knowledge base, which w
 scraped from the official sites [alkhidmat.org](https://alkhidmat.org) and
 [alkhidmat.com](https://alkhidmat.com).
 
+## Project status
+
+Last full check on 2026-12-13:
+
+- API and security tests: 18 passed, 0 failed.
+- Loader checks (TXT, MD, CSV, JSON, HTML, PDF): 6 passed, 0 failed.
+- Answer evaluation: 10 of 10 questions passed.
+
+Not yet checked: the Docker image build and the Nginx HTTPS setup. Both need a
+Linux server with Docker. See [Known limits](#known-limits).
+
 ## Features
 
 - **Hybrid retrieval** — local `sentence-transformers` embeddings + BM25 keyword
@@ -76,7 +87,7 @@ python server.py
 - `GET /health` — service and index status
 - `GET /api/status` — health data for monitoring (no secrets)
 - `POST /chat` — `{"message": "...", "session_id": "...", "debug": false}`
-- `GET /debug` — retrieval diagnostics page
+- `GET /debug` — retrieval diagnostics page (staff token needed for data)
 - `GET /widget.js` — embeddable widget script
 
 ### Admin sign-in
@@ -85,6 +96,10 @@ Set `ADMIN_TOKEN` in `.env`, or leave it empty: the first start writes a random
 token to `data/admin_token.txt`. Paste that token on the `/admin` page. Full API:
 [`docs/api.md`](docs/api.md). Do not ship the default setup to the internet without
 HTTPS and a long token.
+
+`ADMIN_TOKEN` gives the admin role: read and write. Set `VIEWER_TOKEN` as well
+to add a read-only role for the dashboards. Debug data needs one of the two
+tokens. Ten failed logins lock an IP out for 10 minutes.
 
 ## Diagnostics and evaluation
 
@@ -103,12 +118,26 @@ separate files).
 
 ```bash
 python tests/test_api.py                       # API, admin security, citations
+python scripts/check_loaders.py                # PDF, JSON, HTML, CSV, TXT, MD loaders
 python scripts/load_test.py --users 5 --requests 10
 ```
 
 `tests/test_api.py` needs no language model and no pytest. It covers health,
 public pages, empty and long messages, admin auth (401 without a token),
 document listing, upload rejection, citation filtering and injection blocking.
+
+`scripts/check_loaders.py` writes one small sample file of each type to a
+temporary folder and runs the real loaders on it. It does not touch
+`knowledge_base/`. Use it after you change a loader.
+
+## Real user questions
+
+`test/questions.txt` holds 15 questions written the way real callers ask them.
+Each question covers one topic: shelter, food, response time, response hubs,
+volunteering, training, donations, Zakat, receipts, head office contacts,
+regional offices, medical camps, water and hygiene, livestock, and the 2025
+floods with Palestine support. Use them to test the assistant by hand, or copy
+them into `scripts/test_questions.py` to score the answers.
 
 ## Project layout
 
@@ -124,6 +153,7 @@ document listing, upload rejection, citation filtering and injection blocking.
 │   └── archived/             # documents removed from the live base
 ├── scripts/
 │   ├── build_kb.py           # rebuild the vector index
+│   ├── check_loaders.py      # check the PDF, JSON, HTML, CSV, TXT, MD loaders
 │   ├── load_test.py          # small parallel load check
 │   ├── scrape_kb.py          # scrape alkhidmat.org / alkhidmat.com into JSON
 │   ├── scrape_images.py      # download logos and disaster images
@@ -132,6 +162,8 @@ document listing, upload rejection, citation filtering and injection blocking.
 │   └── data_scraped/         # raw scraped JSON (source data)
 ├── tests/
 │   └── test_api.py           # API, admin and citation checks
+├── test/
+│   └── questions.txt         # 15 real user questions, one topic each
 ├── docs/
 │   ├── architecture.md       # how the system works
 │   ├── api.md                # endpoint reference
@@ -193,6 +225,20 @@ All knowledge comes from public official pages: the Disaster Management program 
 ways of giving, volunteer pages, regional offices, FAQs and blog news on
 alkhidmat.org and alkhidmat.com. Check time-sensitive facts (prices, phone numbers,
 bank details) on the official sites before you rely on them.
+
+## Known limits
+
+- The Docker image and the Nginx HTTPS setup are written but were not run on
+  this machine, because Docker is not installed here. Test them on the Linux
+  server before go-live.
+- The index and logs in `data/` are not committed. Run `python -m scripts.build_kb`
+  after a fresh clone.
+- Access uses one shared token per role (admin, viewer). There are no per-user
+  accounts yet.
+- `scripts/check_loaders.py` uses small sample files. It shows that the loaders
+  work, not how well a large real PDF is split.
+- The chat is only as good as the knowledge base. Prices, phone numbers and bank
+  details change, so check them on the official sites.
 
 ## License
 

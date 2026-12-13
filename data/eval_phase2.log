@@ -1,0 +1,14 @@
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Loading weights:   0%|          | 0/103 [00:00<?, ?it/s]Loading weights:  12%|█▏        | 12/103 [00:00<00:00, 115.70it/s]Loading weights: 100%|██████████| 103/103 [00:00<00:00, 901.96it/s]
+[PASS] T1 donation categories per project (11.7s)
+[PASS] T2 disaster work and Palestine (2.5s)
+[PASS] T3 recovery after floods (2.3s)
+[PASS] T4 multi-part rehabilitation (3.5s)
+[PASS] T5 2025 impact statistics (3.6s)
+[PASS] T6 volunteer registration (0.0s)
+[PASS] T7 help centre locations (4.2s)
+[PASS] T8 missing live rescue data (3.1s)
+[PASS] T9 follow-up (2.7s)
+[PASS] T10 Palestine donation types (3.1s)
+
+Passed 10/10. Report: C:\Users\Dell\OneDrive\Desktop\Alkhidmat Disaster Asistant\data\eval_results_phase2.md

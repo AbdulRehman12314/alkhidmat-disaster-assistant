@@ -4,7 +4,12 @@
 
 | Control | How it works |
 | --- | --- |
-| Admin authentication | Shared token in the `X-Admin-Token` header. Checked with constant-time compare |
+| Admin authentication | Shared tokens in the `X-Admin-Token` header. Checked with constant-time compare |
+| Roles | `ADMIN_TOKEN` = admin (read and write). `VIEWER_TOKEN` = viewer (read only). A viewer gets 403 on upload, reindex, archive, backup and resolve |
+| Login lockout | 10 failed admin logins from one IP lock that IP out for 10 minutes |
+| Debug data | `/debug` shows no data without a staff token. `/chat` with `debug: true` returns 401 without an admin or viewer token |
+| Public API shape | `/health` has no file paths. Public `/chat` answers do not include retrieved chunks |
+| Client IP | Uses the first `X-Forwarded-For` value when present, so the rate limit works behind Nginx |
 | Token storage | Server side only. The browser keeps it in `sessionStorage` and clears it on logout |
 | Rate limiting | 60 chat requests per IP per hour (configurable) |
 | Input validation | Empty or over-2000-character messages are rejected. Uploads allow only TXT, PDF, CSV, JSON, HTML, MD up to 10 MB |
@@ -17,9 +22,9 @@
 
 ## Before go-live (planned, not built)
 
-1. **Real user accounts.** One shared token is fine for a demo or a small
-   internal pilot. For wider use, add staff accounts, roles (viewer, editor,
-   admin) and password hashing or Alkhidmat SSO.
+1. **Real user accounts.** Two shared tokens (admin, viewer) are enough for a
+   small internal team. For wider use, add one account per person with
+   password hashing or Alkhidmat SSO, and store tokens hashed.
 2. **HTTPS.** Required. See `docs/deployment.md`.
 3. **Data retention.** Decide how long chat questions, unanswered questions
    and audit rows stay. Add a cleanup job.
@@ -36,5 +41,6 @@
 - The audit log is append-only in SQLite, but a database admin can edit it.
 - There is no CSRF protection because the admin API uses a header token, not
   cookies.
-- Uploaded files are stored as sent. Only text is indexed; a PDF with no text
-  layer adds nothing.
+- Uploaded files are stored as sent. Only text is indexed. A PDF with no text
+  layer adds nothing, so the admin page now shows a warning and marks the file
+  `no_text`.

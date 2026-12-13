@@ -4,7 +4,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     HF_HOME=/models \
     API_HOST=0.0.0.0 \
-    API_PORT=7860
+    API_PORT=8000
 
 WORKDIR /app
 
@@ -22,10 +22,13 @@ SentenceTransformer('sentence-transformers/all-MiniLM-L6-v2')"
 
 COPY . .
 
-EXPOSE 7860
+EXPOSE 8000
 
+# PORT is set by some hosts (for example Hugging Face Spaces). API_PORT is the
+# fallback. Both point to the same server.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
-    CMD python -c "import urllib.request,sys; \
-    sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:7860/health', timeout=4).status == 200 else 1)"
+    CMD python -c "import os,urllib.request,sys; \
+    port=os.getenv('PORT') or os.getenv('API_PORT') or '8000'; \
+    sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:'+port+'/health', timeout=4).status == 200 else 1)"
 
-CMD ["sh", "-c", "python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-10000}"]
+CMD ["sh", "-c", "python -m uvicorn server:app --host 0.0.0.0 --port ${PORT:-${API_PORT:-8000}}"]

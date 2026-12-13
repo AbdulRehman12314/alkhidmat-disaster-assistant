@@ -38,7 +38,11 @@
 </header>
 <main>
   <p class="muted">This page shows what the assistant searched, what it found and the context sent to
-  the language model. Use it to see if a wrong answer comes from retrieval or from generation.</p>
+  the language model. Use it to see if a wrong answer comes from retrieval or from generation.
+  Staff only: the page needs an admin or viewer token before it shows any data.</p>
+  <div class="search" style="margin-bottom:8px">
+    <input id="token" type="password" placeholder="Admin or viewer token" autocomplete="off">
+  </div>
   <div class="search">
     <input id="q" placeholder="Ask a test question…" autocomplete="off">
     <button id="go">Run</button>
@@ -52,6 +56,8 @@
 (function () {
   var input = document.getElementById('q');
   var button = document.getElementById('go');
+  var tokenBox = document.getElementById('token');
+  tokenBox.value = sessionStorage.getItem('adminToken') || '';
   var out = {
     queries: document.getElementById('queries'),
     retrieved: document.getElementById('retrieved'),
@@ -65,12 +71,15 @@
     button.disabled = true;
     show('answer', 'Working…');
     try {
+      var token = tokenBox.value.trim();
+      sessionStorage.setItem('adminToken', token);
       var res = await fetch('/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'X-Admin-Token': token },
         body: JSON.stringify({ message: question, debug: true, session_id: 'debug-page' })
       });
       var data = await res.json();
+      if (res.status === 401) throw new Error('Wrong or missing token. Debug data is staff-only.');
       if (data.error) throw new Error(data.error);
       var d = data.debug || {};
       show('queries', (d.queries || []).map(function (q, i) { return (i + 1) + '. ' + q; }).join('\n') || '—');
@@ -87,6 +96,7 @@
       button.disabled = false;
     }
   }
+  if (!input.value) input.focus();
   button.addEventListener('click', run);
   input.addEventListener('keydown', function (e) { if (e.key === 'Enter') run(); });
 })();

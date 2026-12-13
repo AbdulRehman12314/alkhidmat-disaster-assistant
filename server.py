@@ -24,7 +24,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Header, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -33,6 +33,7 @@ from pydantic import BaseModel
 import admin_api
 import config
 import rag_engine
+import security
 import storage
 
 # ------------------------------------------------------------------ logging
@@ -60,6 +61,17 @@ app.mount("/static", StaticFiles(directory=str(ROOT / "static")), name="static")
 RATE_LIMIT = config.RATE_LIMIT_PER_HOUR
 RATE_WINDOW = 3600
 _request_log = defaultdict(deque)
+
+
+def _client_ip(request: Request) -> str:
+    """Real client IP. Behind Nginx the socket address is the proxy, so the
+    first X-Forwarded-For value is used. Do not expose the app directly."""
+    forwarded = request.headers.get("x-forwarded-for", "")
+    if forwarded:
+        first = forwarded.split(",")[0].strip()
+        if first:
+            return first
+    return request.client.host if request and request.client else "unknown"
 
 
 def _rate_limited(client_ip: str) -> bool:
@@ -93,23 +105,22 @@ async def log_requests(request: Request, call_next):
 
 @app.get("/health")
 def health():
+    # No file paths and no secrets: this route is public.
     return {
         "status": "ok",
         "index_built": config.VECTOR_DB_PATH.exists(),
-        "db": str(config.VECTOR_DB_PATH),
         "llm_configured": bool(config.LLM_MODEL),
-        "admin_configured": bool(config.ADMIN_TOKEN),
     }
 
 
 @app.post("/chat")
-def chat(req: ChatRequest, request: Request):
+def chat(req: ChatRequest, request: Request, x_admin_token: str = Header(default="")):
     if not req.message.strip():
         return JSONResponse({"error": "empty message"}, status_code=400)
     if len(req.message) > 2000:
         return JSONResponse({"error": "message too long"}, status_code=400)
 
-    client_ip = request.client.host if request and request.client else "unknown"
+    client_ip = _client_ip(request)
     if _rate_limited(client_ip):
         return {
             "answer": ("You've reached the chat limit for now. Please try again later — or "
@@ -117,6 +128,12 @@ def chat(req: ChatRequest, request: Request):
                        "✉️ info@alkhidmat.org"),
             "sources": [], "chunks": [], "images": [],
         }
+
+    # Retrieved chunks and pipeline details are staff-only.
+    is_staff = security.role_for(x_admin_token) in ("admin", "viewer")
+    if req.debug and not is_staff:
+        return JSONResponse({"error": "Debug data needs an admin or viewer token"},
+                            status_code=401)
 
     started = time.time()
     session_id = (req.session_id or client_ip or "default")[:64]
@@ -132,6 +149,8 @@ def chat(req: ChatRequest, request: Request):
     storage.record_usage("chat", duration_ms, ok=True)
     if result.pop("unanswered", False):
         storage.record_unanswered(req.message.strip(), session_id, "no verified evidence")
+    if not req.debug:
+        result.pop("chunks", None)
     return result
 
 
